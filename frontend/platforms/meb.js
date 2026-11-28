@@ -266,6 +266,18 @@
    */
   vals: [
 
+    /* Vehicle's own GPS position from the OCU (two 14-byte null-padded
+     * ISO-8859-1 DMS strings plus two trailing bytes, e.g. 9°10'50.2"E and
+     * 48°46'33.6"N). Read every round so vehicle-GPS mode gets a fresh fix
+     * on every measurement point. First in the round, so the car fix lies close
+     * to the phone fix; no extra address switch (the round ends elsewhere anyway). */
+    { name: "gps_lat", title: "Breitengrad (Auto)", unit: "°", put: 6,
+      did: "222430", address: "OCU", decode: "gps_lat",
+      also: [
+        { name: "gps_lon", title: "Längengrad (Auto)", unit: "°", put: 6,
+          decode: "gps_lon" },
+      ] },
+
     { name: "soc_raw", title: "Rohwert SoC", unit: null, put: 0,
       did: "22028C", address: "BMS", required: true,
       downhill: 0, len_total: 1 },
@@ -555,16 +567,6 @@
       did: "22033B", address: "VEHICLE",
       downhill: 0, len_total: 2, sign: true, min: -1500, max: 1500 },
 
-    /* Vehicle's own GPS position from the OCU (two 14-byte null-padded
-     * ISO-8859-1 DMS strings plus two trailing bytes, e.g. 9°10'50.2"E and
-     * 48°46'33.6"N). Read every round so vehicle-GPS mode gets a fresh fix
-     * on every measurement point. */
-    { name: "gps_lat", title: "Breitengrad (Auto)", unit: "°", put: 6,
-      did: "222430", address: "OCU", decode: "gps_lat",
-      also: [
-        { name: "gps_lon", title: "Längengrad (Auto)", unit: "°", put: 6,
-          decode: "gps_lon" },
-      ] },
 
     /* The charging state the BMS side reports (codingABI): 01 precondition
      * met, 02 none, 03 error, 05 end, 16 AC, 18 trickle. Stored raw; the

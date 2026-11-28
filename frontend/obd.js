@@ -419,8 +419,9 @@
     if (!sessionId) payload.token = el("token").value.trim();
 
     let points = [payload];
+    // A car position counts as of its read; held points need a time to interpolate by.
+    if (car || useHold) payload.timestamp = new Date(car && raw.gps_ms || Date.now()).toISOString();
     if (useHold) {
-      payload.timestamp = new Date().toISOString();
       hold = hold || O.createPositionHold();
       points = hold.push(payload, car, Date.now());
       if (!points.length) {

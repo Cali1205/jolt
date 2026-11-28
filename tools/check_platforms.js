@@ -343,6 +343,8 @@ async function main() {
         && Math.abs(mebSoc.hmi - 73.4) < 0.05,
         `meb: 0xB4 gibt 72,0 % brutto und 73,4 % Anzeige: ${JSON.stringify(mebSoc)}`);
   const mebRecord = await D.readRecord(1);
+  check(typeof mebRecord.gps_ms === "number", "meb: Zeitpunkt der GPS-Antwort wird gemerkt");
+  check(meb.vals[0].name === "gps_lat", "meb: GPS steht als erste Abfrage der Runde");
   D.setPositionSource("vehicle");
   check(D.vehicleGps() === true, "meb liest gps_lat: Fahrzeug-GPS gilt");
   D.usePlatform("obd2");
