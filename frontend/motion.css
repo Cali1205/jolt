@@ -7,10 +7,25 @@
   --mittel: .26s;
 }
 
-/* No double-tap zoom delay and no grey flash on taps. */
-button, summary, select, label, nav, input[type="range"], input[type="checkbox"] {
-  touch-action: manipulation;
+/* No grey flash on any tap (list rows and messages have click handlers too),
+ * no font inflation in landscape, and no rubber band of the whole page behind
+ * the fixed tab bar - scroll areas inside keep their own bounce. */
+html {
   -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+
+/* No double-tap zoom delay. */
+button, summary, select, label, nav, a, input[type="range"], input[type="checkbox"] {
+  touch-action: manipulation;
+}
+
+/* Controls are not text: a long press must not select the label or pop the callout. */
+button, summary, nav, .schalter-zeile label {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 @keyframes ein {
