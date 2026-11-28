@@ -12,6 +12,16 @@
 
 * { box-sizing: border-box; }
 
+/* Same platform baseline as motion.css in the app: no grey tap flash, no
+   font inflation, no page rubber band, no double-tap delay, controls not selectable. */
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+button, summary, select, label, a, input[type="checkbox"] { touch-action: manipulation; }
+button, summary { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
 body {
   margin: 0 auto;
   padding: 16px;
@@ -46,6 +56,10 @@ button.tat {
   cursor: pointer;
 }
 button.tat:disabled { opacity: .4; cursor: default; }
+/* The tap flash is gone, so the press itself answers - on finger down, not on release. */
+button.tat { transition: transform .1s cubic-bezier(.22, .8, .3, 1), filter .1s; }
+button.tat:active:not(:disabled) { transform: scale(.97); filter: brightness(.92); }
+@media (prefers-reduced-motion: reduce) { button.tat { transition: none; } }
 button.tat.neben { background: transparent; color: var(--text);
   border: 1px solid var(--rand); font-weight: 400; }
 
@@ -61,6 +75,8 @@ input, select, textarea {
 }
 textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 13px; resize: vertical; }
+/* Under 16 px iOS zooms into the field on focus and does not zoom back out. */
+@media (pointer: coarse) { input, select, textarea { font-size: 16px; } }
 
 .stand { margin-top: 10px; font-size: 13px; color: var(--gedaempft); }
 .stand.gut { color: #57c98a; }
@@ -83,8 +99,9 @@ pre#log {
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-all;
-  max-height: 45vh;
+  max-height: 45svh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 0 0 10px;
 }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
