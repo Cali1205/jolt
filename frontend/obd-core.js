@@ -859,6 +859,8 @@ function command(text, limit_ms = 15000, internal = false) {
         if (val !== null) {
           const scale = Math.pow(10, Math.max(3, entry.put || 0));
           raw[entry.name] = Math.round(val * scale) / scale;
+          // When the car's position was taken - the point is stamped with it.
+          if (entry.name === "gps_lat") raw.gps_ms = Date.now();
           z.val = raw[entry.name];
           complete("ok");
         } else if (entry.required) {

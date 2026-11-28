@@ -1425,8 +1425,8 @@ window.joltLive = (function () {
             carPos = { lat: vLat, lon: vLon };
             payload.lat = vLat;
             payload.lon = vLon;
-            // The car's fix is as of the read, which can end a round after the phone fix.
-            payload.timestamp = new Date(Date.now()).toISOString();
+            // Stamped with the moment the car gave its position, not the older phone fix.
+            payload.timestamp = new Date(raw.gps_ms || Date.now()).toISOString();
           }
         }
       } catch (failure) {
