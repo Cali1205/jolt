@@ -590,11 +590,14 @@ def _rate_variants(db, results: list, vehicle) -> None:
     rated = [v for v in results if v.get("plan_feasible")]
     # Traffic is part of time: a route that is two minutes faster on paper
     # but sits twelve in a jam is not the fastest.
-    def total(v: dict) -> float:
-        return v["plan_total_minutes"] + (v.get("traffic_min") or 0.0)
+    # Only when every variant has a figure: a missing one is not "no jam".
+    with_traffic = all(v.get("traffic_min") is not None for v in rated)
 
-    for v in rated:
-        if v.get("traffic_min") is not None:
+    def total(v: dict) -> float:
+        return v["plan_total_minutes"] + (v["traffic_min"] if with_traffic else 0.0)
+
+    if with_traffic:
+        for v in rated:
             v["plan_total_with_traffic_min"] = round(total(v))
     if rated:
         min(rated, key=total)["labels"].append("insgesamt schnellste")

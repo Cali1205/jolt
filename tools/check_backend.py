@@ -701,6 +701,8 @@ def main() -> int:
         counter["traffic"] += 1
         departures.append(departure)
         mins = delays[nr] if nr < len(delays) else 0.0
+        if mins is None:
+            return None
         return _tt.Traffic(delay_s=mins * 60.0, time_s=30000.0,
                            without_traffic_s=30000.0 - mins * 60.0)
 
@@ -788,6 +790,17 @@ def main() -> int:
         verify(len(jam) == 1 and jam[0]["plan_total_with_traffic_min"]
                == round(jam[0]["plan_total_minutes"] + 120),
                "und die Gesamtzeit mit Verkehr steht daneben")
+
+        # A jam on the winner, no answer from TomTom for the other one.
+        delays[:] = [None, 120.0] if winner_was_tomtom else [120.0, None]
+        vs = tomtom_plan()
+        verify(len(fastest(vs)) == 1
+               and any(e.startswith("TomTom-Vorschlag") for e in fastest(vs)[0]["labels"])
+               == winner_was_tomtom
+               and not any("plan_total_with_traffic_min" in v for v in vs),
+               "fehlt der Verkehr für eine Variante, zählt er für keine: "
+               "Stau gemessen gegen nicht gemessen ist kein Vergleich",
+               str([(v["labels"], v.get("traffic_min")) for v in vs]))
 
         _tt.alternativen = lambda *a, **k: (_ for _ in ()).throw(_tt.TomTomError("Kontingent erschöpft."))
         _tt.traffic = lambda *a, **k: (_ for _ in ()).throw(_tt.TomTomError("Kontingent erschöpft."))
