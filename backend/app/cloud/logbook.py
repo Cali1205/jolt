@@ -132,6 +132,21 @@ def _overlaps(a: dict, b: dict) -> bool:
     return a0 < b1 and b0 < a1
 
 
+def _same(a: dict, b: dict) -> bool:
+    """The same detection of one source? A trip list names its trips; its
+    mileages may overlap the next trip's by a rounding (30 Nov 2026)."""
+    if a.get("trip_id") and b.get("trip_id"):
+        return a["trip_id"] == b["trip_id"]
+    return _overlaps(a, b)
+
+
+def _other_trip(row, source: str, record: dict) -> bool:
+    """A row that holds other named trips of this source and not this one."""
+    mine = row.details["by_source"].get(source, [])
+    return (bool(record.get("trip_id")) and bool(mine)
+            and all(r.get("trip_id") and r["trip_id"] != record["trip_id"] for r in mine))
+
+
 def _combine(records: list[dict]) -> dict:
     """Several records of one source for one row (a source that split what
     another saw as one), read as one."""
@@ -290,7 +305,7 @@ def _merge(db, apply, row, others: list, source: str, record: dict) -> bool:
             by_source.setdefault(name, []).extend(items)
         db.delete(other)
     # The source's earlier detection of the same drive gives way to this one.
-    kept = [r for r in by_source.get(source, []) if not _overlaps(r, record)]
+    kept = [r for r in by_source.get(source, []) if not _same(r, record)]
     by_source[source] = sorted(kept + [record], key=lambda r: r["started_at"])
     row.details = {**row.details, "by_source": by_source}
     apply(row)
@@ -305,7 +320,8 @@ def _upsert(db, model, apply, order: tuple, vehicle_id: int, source: str,
             records: list[dict]) -> dict:
     counts = _counts()
     for record in records:
-        rows = _candidates(db, model, vehicle_id, record)
+        rows = [r for r in _candidates(db, model, vehicle_id, record)
+                if not _other_trip(r, source, record)]
         if not rows:
             row = model(vehicle_id=vehicle_id,
                         details={"by_source": {source: [record]}})

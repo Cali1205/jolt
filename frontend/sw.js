@@ -9,7 +9,7 @@
  */
 // Count up with every change to the shell: the name is the only lever by
 // which an old cache is discarded (see "activate").
-const CACHE = "jolt-v56";
+const CACHE = "jolt-v57";
 const SCAFFOLD = [
   "/", "/static/app.css", "/static/motion.css", "/static/core.js", "/static/map.js", "/static/route.js",
   "/static/tiles.js", "/static/display.js", "/static/pending.js", "/static/haptics.js", "/static/sheet.js", "/static/awake.js", "/static/notify.js", "/static/consumption.js", "/static/drive-state.js", "/static/buffer.js", "/static/history-chart.js", "/static/live.js", "/static/trips.js", "/static/vehicle.js",
@@ -131,7 +131,7 @@ self.addEventListener("push", (event) => {
     badge: "/static/icon.svg",
     // Same tag: a new plan change replaces the old one instead of lying next
     // to it. At the wheel the current plan counts, not the history.
-    day: "jolt-plan",
+    tag: "jolt-plan",
     renotify: true,
     data: { url: payload.url || "/" },
   }));

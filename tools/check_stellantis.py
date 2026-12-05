@@ -1012,6 +1012,21 @@ def part_trips_merge():
                f"({order[0][0]} zuerst): zwei Zeilen, nichts verklebt",
                str([(r.odo_start, r.odo_end, r.sources) for r in rows]))
 
+    # The car's distance runs 0.9 km past the next trip's start mileage.
+    c = stellantis.trip_record(trip(6, "2026-10-22T08:00:00", 13, 7060.0, 6.9), 1.0)
+    d = stellantis.trip_record(trip(7, "2026-10-22T08:20:00", 9, 7066.0, 5.0), 1.0)
+    corsa = _vehicle("Corsa überlappende Liste")
+    for batch in ([c], [d], [c, d]):
+        db = SessionLocal()
+        logbook.store_drives(db, corsa, logbook.STELLANTIS_TRIPS, batch)
+        db.commit()
+        db.close()
+    rows = _drives(corsa)
+    verify([(r.odo_start, r.odo_end) for r in rows] == [(7060.0, 7066.9), (7066.0, 7071.0)],
+           "zwei Fahrten der Liste, deren Kilometer sich knapp überlappen: zwei Zeilen, "
+           "keine verdrängt die andere",
+           str([(r.odo_start, r.odo_end, r.sources) for r in rows]))
+
     jolt = {"started_at": "2026-10-21T05:23:50", "ended_at": "2026-10-21T05:37:30",
             "odo_start": 7060, "odo_end": 7067, "distance_km": 7.0, "soc_start": 62.5,
             "soc_end": 60.1, "energy_used_kwh": 1.08, "km_track": [], "soc_track": [],
