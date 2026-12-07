@@ -488,8 +488,16 @@ class VwPortal:
         state = self._vins.setdefault(vin, _VinState())
         if not state.identifier:
             state.identifier = self._identifier(vin)
+        datasets = []
+        try:
+            datasets = self._datasets(vin, state.identifier)
+        finally:
+            # A data request re-created in the portal gets a new identifier;
+            # the old one only answers empty or with an error, so read it again.
+            if not datasets:
+                state.identifier = ""
         found = []
-        for dataset in pending(self._datasets(vin, state.identifier), state.after):
+        for dataset in pending(datasets, state.after):
             try:
                 points = parse_dataset(self._download(vin, state.identifier,
                                                       dataset.name))

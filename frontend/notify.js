@@ -14,7 +14,7 @@ window.joltNotify = (function () {
       if (!("Notification" in window) || Notification.permission !== "granted") {
         return;
       }
-      new Notification("jolt – Ladeplan geändert", { body: text, day: "jolt-plan" });
+      new Notification("jolt – Ladeplan geändert", { body: text, tag: "jolt-plan" });
     } catch (e) { /* depending on browser and context not allowed - then so be it */ }
   }
 
