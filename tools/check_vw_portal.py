@@ -339,6 +339,15 @@ def part_login():
            "scheitert ein Download (HTTP 500), kommt das schon Geladene an "
            "und der Rest beim nächsten Abruf", f"{kept}, {later}, {fake.downloaded}")
 
+    shown, fake.datasets = fake.datasets, []
+    portal.updates(VIN)
+    count = len(fake.requests)
+    fake.datasets = shown
+    portal.updates(VIN)
+    verify(fake.requests[count:] == [("GET", METADATA), ("GET", DELIVERY + "/list")],
+           "eine leere Liste lässt die Kennung des Datenauftrags neu lesen "
+           "(im Portal neu angelegter Auftrag)", str(fake.requests[count:]))
+
     fake.expire_next = 1
     count = len(fake.requests)
     vins = portal.vehicles()
