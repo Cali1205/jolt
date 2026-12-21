@@ -45,8 +45,10 @@ def along_trip(trip_id: int, radius_km: float = Query(8.0, gt=0, le=50),
     candidates = corridor.seek(db, trip.geometry or [], radius_km=radius_km,
                                  min_kw=min_kw, connector_type=kind)
 
+    scale = corridor.km_scale(trip.geometry or [], trip.energy_profile or [])
     result = []
     for candidate in candidates:
+        candidate.km_on_route *= scale
         state = availability.REPORTS.state(candidate.charge_point)
         result.append({
             **candidate.as_dict(),

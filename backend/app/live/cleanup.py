@@ -175,7 +175,10 @@ def end_and_learn(db, session) -> dict:
     surcharge = (trip.air_drag_factor or 1.0) if trip else 1.0
     # The same applies with a trailer: mass and air resistance of the combination
     # are contained in the measured consumption and do not belong in the vehicle.
-    if vehicle and trip.trailer_kg:
+    if vehicle and session.simulated:
+        result["not_learned"] = "Simulierte Fahrt - daraus wird nichts gelernt."
+        vehicle = None
+    elif vehicle and trip.trailer_kg:
         result["not_learned"] = (
             f"Fahrt mit Anhänger ({trip.trailer_kg:g} kg) - daraus "
             f"lässt sich der Faktor des Fahrzeugs nicht bestimmen.")

@@ -206,3 +206,22 @@ def point_on_route(points: list, lat: float, lon: float) -> tuple[float, float]:
         if spacing < best_spacing:
             best_spacing, best_km = spacing, km_cum
     return best_km, best_spacing
+
+
+def km_scale(points: list, energy_profile: list) -> float:
+    """Profile kilometres per kilometre measured along the geometry.
+
+    A recording's profile is stretched to the odometer
+    (`recording.odometer_factor`), its geometry is not. Every kilometre
+    measured along the geometry needs this factor before it is looked up in
+    the profile. Planned trips have 1.0.
+    """
+    if len(points) < 2 or not energy_profile:
+        return 1.0
+    geometry_km = _chainage(points)[-1]
+    if geometry_km <= 0:
+        return 1.0
+    scale = (energy_profile[-1].get("km") or 0.0) / geometry_km
+    # Below half a percent it is rounding, and scaling would only shift the
+    # support points of geometry and profile against each other.
+    return scale if scale > 0 and abs(scale - 1.0) >= 0.005 else 1.0

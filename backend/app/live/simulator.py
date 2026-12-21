@@ -102,7 +102,7 @@ async def replay(db_factory, session_id: int, extra_consumption: float = 1.0,
                 timestamp=onset + timedelta(minutes=sample.get("mins") or 0.0))
         except Exception as failure:      # noqa: BLE001
             log.warning("Simulation aborted: %s", failure)
-            return
+            break
         finally:
             db.close()
 
