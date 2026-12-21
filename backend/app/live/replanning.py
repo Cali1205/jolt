@@ -219,7 +219,9 @@ def schedule(db, trip: models.Trip, from_km: float, start_soc: float,
     vehicle = trip.vehicle
     scale = corridor.km_scale(trip.geometry or [], trip.energy_profile or [])
     geometry, km0 = rest_from(trip.geometry or [], from_km / scale)
-    km0 *= scale
+    # The profile rounds its kilometres: ten metres of slack keep its support
+    # point at `km0`, otherwise it would start one behind the geometry.
+    km0 = max(0.0, km0 * scale - 0.01)
 
     profile = None
     basis = "verbrauch gemessen" if consumption_factor != 1.0 else "planung"

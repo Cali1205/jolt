@@ -90,37 +90,39 @@ async def replay(db_factory, session_id: int, extra_consumption: float = 1.0,
     # hundred kilometres in four seconds.
     onset = datetime.utcnow()
 
-    for sample in points:
+    try:
+        for sample in points:
+            db = db_factory()
+            try:
+                session = db.get(models.LiveSession, session_id)
+                if not session or not session.running:
+                    return
+                state = live_session.record_sample(
+                    db, session, sample["lat"], sample["lon"], sample["soc"],
+                    sample.get("speed_kmh"), sample.get("outside_temp_c"),
+                    timestamp=onset + timedelta(minutes=sample.get("mins") or 0.0))
+            except Exception as failure:      # noqa: BLE001
+                log.warning("Simulation aborted: %s", failure)
+                break
+            finally:
+                db.close()
+
+            await channel.send(session_id, {"kind": "zustand", "simulated": True,
+                                            **live_session.state_as_dict(state)})
+            # The simulation notifies, too - otherwise the chain could never be
+            # played through all the way to the phone without actually driving.
+            if state.plan_changed:
+                push.send_background(db_factory, "jolt – Ladeplan geändert",
+                                        state.change)
+            await asyncio.sleep(tick_s)
+    finally:
+        # Also when cancelled or failed: nobody else would end this session.
         db = db_factory()
         try:
             session = db.get(models.LiveSession, session_id)
-            if not session or not session.running:
-                return
-            state = live_session.record_sample(
-                db, session, sample["lat"], sample["lon"], sample["soc"],
-                sample.get("speed_kmh"), sample.get("outside_temp_c"),
-                timestamp=onset + timedelta(minutes=sample.get("mins") or 0.0))
-        except Exception as failure:      # noqa: BLE001
-            log.warning("Simulation aborted: %s", failure)
-            break
+            if session:
+                session.running = False
+                db.commit()
         finally:
             db.close()
-
-        await channel.send(session_id, {"kind": "zustand", "simulated": True,
-                                        **live_session.state_as_dict(state)})
-        # The simulation notifies, too - otherwise the chain could never be
-        # played through all the way to the phone without actually driving.
-        if state.plan_changed:
-            push.send_background(db_factory, "jolt – Ladeplan geändert",
-                                    state.change)
-        await asyncio.sleep(tick_s)
-
-    db = db_factory()
-    try:
-        session = db.get(models.LiveSession, session_id)
-        if session:
-            session.running = False
-            db.commit()
-    finally:
-        db.close()
     await channel.send(session_id, {"kind": "ende", "simulated": True})

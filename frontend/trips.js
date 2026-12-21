@@ -660,7 +660,8 @@ window.joltTrips = (function () {
         try {
           O.set_up((t) => console.log("[obd]", t));
           await O.attach();
-          if (O.linked()) {
+          // A start by hand may have begun meanwhile; the dongle takes one command at a time.
+          if (O.linked() && !K.state.sessionId && !startRunning()) {
             volt = await O.voltage();
             if (typeof volt === "number" && volt >= AUTO_VOLT) break;
           }

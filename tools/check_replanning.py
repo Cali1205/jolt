@@ -1809,13 +1809,19 @@ def part_detour_once():
     replanning.schedule = lambda *a, **k: calls.append(1) or original(*a, **k)
     db = SessionLocal()
     try:
-        def drive(off_lon, near_stop, off_lat=0.0):
+        def drive(off_lon, near_stop, off_lat=0.0, stop_away=False):
             start = client.post(f"/api/live/start/{route['trip_id']}",
                                 params={"min_kw": 100, "radius_km": 10}).json()
             calls.clear()
             session = db.get(models.LiveSession, start["session_id"])
             profile = session.trip.energy_profile
-            stop_km = start["plan"]["stops"][0]["km_on_route"]
+            stop = start["plan"]["stops"][0]
+            stop_km = stop["km_on_route"]
+            if stop_away:
+                stop = {**stop, "lon": stop["lon"] + 0.03}
+                session.plan = {**session.plan,
+                                "stops": [stop] + session.plan["stops"][1:]}
+                db.commit()
             entry = _profile_at(profile, stop_km if near_stop else 0.0)
             for i in range(40):
                 state = live_session.record_sample(
@@ -1829,10 +1835,13 @@ def part_detour_once():
         verify(state.spacing_to_route_m > 500 and len(calls) == 1,
                "acht Minuten neben der Route: genau eine Neuplanung",
                f"{len(calls)} Aufrufe, {state.spacing_to_route_m} m, {state.reason}")
-        state = drive(0.03, near_stop=True)
+        state = drive(0.03, near_stop=True, stop_away=True)
         verify(state.spacing_to_route_m > 500 and len(calls) == 0,
                "acht Minuten am geplanten Lader abseits der Route: keine",
                f"{len(calls)} Aufrufe, {state.spacing_to_route_m} m, {state.reason}")
+        drive(0.08, near_stop=True)
+        verify(len(calls) >= 1,
+               "fünf Kilometer neben einem Lader an der Strecke dagegen schon")
         # The chargers lie 400 m north of the route, see `prepare_trip`.
         drive(0.0, near_stop=True, off_lat=0.0036)
         verify(len(calls) == 0, "und direkt an der Strecke am Lader auch keine",
@@ -1845,7 +1854,7 @@ def part_detour_once():
 def part_simulated_teaches_nothing():
     verify.section("Eine Simulation lehrt das Fahrzeug nichts")
     import asyncio
-    from app.live import cleanup, simulator
+    from app.live import simulator
     client = TestClient(app)
     route = prepare_trip(client)
 
@@ -1853,12 +1862,16 @@ def part_simulated_teaches_nothing():
         return client.post(f"/api/live/start/{route['trip_id']}").json()["session_id"]
 
     session_id = start()
-    # The task dies with the request's event loop; what counts is the mark.
+    # The task dies with the request's event loop and ends the session; what
+    # counts here is the mark, so the session is set running again.
     client.post(f"/api/live/{session_id}/simulate", params={"tick_s": 10})
     db = SessionLocal()
     try:
-        verify(db.get(models.LiveSession, session_id).simulated is True,
+        session = db.get(models.LiveSession, session_id)
+        verify(session.simulated is True,
                "der Start der Simulation markiert die Sitzung")
+        session.running = True
+        db.commit()
     finally:
         db.close()
     _replay(client, session_id, route["trip_id"], extra_consumption=1.3,
@@ -1866,6 +1879,20 @@ def part_simulated_teaches_nothing():
     end = client.post(f"/api/live/{session_id}/end").json()
     verify(end["learned"] is None and "Simulierte" in (end["not_learned"] or ""),
            "mittendrin beendet: kein Korrekturfaktor", str(end))
+
+    from app.cloud import logbook
+    db = SessionLocal()
+    try:
+        session = db.get(models.LiveSession, session_id)
+        session.trip.recording = True      # the kind that counts by GPS alone
+        verify(logbook.session_record(session) is None,
+               "und kein Eintrag im Fahrtenbuch")
+        session.simulated = False
+        verify(logbook.session_record(session) is not None,
+               "ohne die Markierung stünde sie dort")
+        db.rollback()
+    finally:
+        db.close()
 
     session_id = start()
     original = live_session.record_sample
@@ -1882,6 +1909,22 @@ def part_simulated_teaches_nothing():
     try:
         verify(db.get(models.LiveSession, session_id).running is False,
                "eine abgebrochene Simulation lässt keine laufende Sitzung zurück")
+    finally:
+        db.close()
+
+    session_id = start()
+
+    async def cancelled():
+        task = asyncio.create_task(simulator.replay(SessionLocal, session_id, tick_s=60))
+        await asyncio.sleep(0.5)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(cancelled())
+    db = SessionLocal()
+    try:
+        verify(db.get(models.LiveSession, session_id).running is False,
+               "auch nicht, wenn der Server sie beim Herunterfahren abbricht")
     finally:
         db.close()
 

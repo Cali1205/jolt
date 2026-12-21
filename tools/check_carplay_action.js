@@ -204,7 +204,7 @@ function build(o) {
   await t.calls.listener.carplayAction({ action: "auto" });
   verify(t.calls.api.length === 0, "laeuft schon eine Aufzeichnung, startet keine zweite");
 
-  t = build({ obd: { volts: [12.5, 13.8] } });
+  t = build({ obd: { volts: [13.8] } });
   const auto = t.calls.listener.carplayAction({ action: "auto" });
   const byHand = t.calls.listener.carplayAction({ action: "starten" });
   await Promise.all([auto, byHand]);

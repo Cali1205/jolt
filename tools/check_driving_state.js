@@ -423,12 +423,12 @@ async function lap(kmh, nordM = 0) {
     return { second };
   };
   const separateJam = obd.separate;
-  await crawl([[5, 0], [30, 8]], 35, null);
+  await crawl([[5, 0], [30, 8]], 35, 14.0);
   verify(live.driving_state() === "faehrt" && live.readAllowed(),
          "fünf Sekunden Halt, dann Schritttempo: es wird weiter gelesen", live.driving_state());
-  await crawl([[4, 0], [2, 10]], 300, null);
-  verify(live.driving_state() === "faehrt",
-         "fünf Minuten Stop-and-go mit kurzen Halten: nicht geparkt, auch ohne Spannung",
+  await crawl([[4, 0], [2, 10]], 300, 14.0);
+  verify(live.driving_state() !== "geparkt",
+         "fünf Minuten Stop-and-go mit kurzen Halten: nicht geparkt",
          live.driving_state());
   const jam = await crawl([[20, 0], [15, 8]], 300, 14.0);
   verify(live.driving_state() !== "geparkt" && obd.separate === separateJam,
@@ -439,6 +439,11 @@ async function lap(kmh, nordM = 0) {
   for (let i = 0; i < 60; i++) await jam.second(5);
   verify(live.driving_state() === "geparkt" && obd.separate === separateJam + 1,
          "wer danach wirklich weggeht, dessen Auto wird geparkt", live.driving_state());
+
+  await crawl([[4, 0], [30, 5]], 34, null);
+  verify(live.driving_state() === "geparkt" && !live.readAllowed(),
+         "ohne Spannungswert gilt schnelles Aussteigen und Weggehen weiter als geparkt",
+         live.driving_state());
 
   Date.now = realNow;
   console.log(failure ? `\n${failure} Pruefung(en) fehlgeschlagen.`

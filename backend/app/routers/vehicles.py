@@ -318,7 +318,8 @@ def vehicle_signals(vehicle_id: int, db: Session = Depends(get_db)):
     points = (db.query(models.LivePoint)
               .join(models.LiveSession, models.LivePoint.session_id == models.LiveSession.id)
               .join(models.Trip, models.LiveSession.trip_id == models.Trip.id)
-              .filter(models.Trip.vehicle_id == vehicle_id)
+              .filter(models.Trip.vehicle_id == vehicle_id,
+                      models.LiveSession.simulated.is_(False))
               .order_by(models.LivePoint.timestamp.desc())
               .limit(SIGNAL_SAMPLE["live_points"]))
     for point in points:

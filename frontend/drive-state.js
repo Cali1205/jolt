@@ -41,9 +41,6 @@ window.joltDriveState = (function () {
   const STANDING_TIME_MS = 10000;
   const PARK_TIME_MS = 180000;
   const PATH_M = 25;
-  // Rolled further than this after a stop shorter than STANDING_TIME_MS: a jam,
-  // not a stop. Less is GPS jitter of a standing car.
-  const CREEP_M = 5;
   // If someone tapped "Dongle verbinden" ("connect dongle") by hand, they want to read while standing.
   const MANUAL_MS = 600000;
 
@@ -169,14 +166,7 @@ window.joltDriveState = (function () {
         const as_of = now - standSince;
         if (as_of >= PARK_TIME_MS) park("Das Auto steht seit drei Minuten");
         else if (as_of >= STANDING_TIME_MS && driveState === "faehrt") driveState = "steht";
-        return;
-      }
-      if (!standCity) return;
-      const path = distanceM(standCity, place);
-      if (driveState === "faehrt" && now - standSince < STANDING_TIME_MS) {
-        // Nobody gets out in under ten seconds: the car itself is creeping on.
-        if (path > CREEP_M) { standSince = null; standCity = null; }
-      } else if (path > PATH_M) {
+      } else if (standCity && distanceM(standCity, place) > PATH_M) {
         if (voltageUp()) {
           // The car is still on, so it moved along: this is the new stopping place.
           standSince = now; standCity = place;

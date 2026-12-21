@@ -336,7 +336,7 @@ def record_sample(db, session: models.LiveSession, lat: float, lon: float,
     # under a bridge is not leaving the route. And the way to a planned
     # charging stop is not one either.
     if spacing > THRESHOLD_DETOUR_M and not _at_planned_stop(
-            session.plan, lat, lon, spacing):
+            session.plan, geometry, lat, lon, spacing):
         if session.detour_since is None:
             session.detour_since = point.timestamp
     else:
@@ -459,19 +459,22 @@ def _replan(db, session: models.LiveSession, state: State, km: float,
     state.plan = updated_plan
 
 
-def _at_planned_stop(plan: dict | None, lat: float, lon: float,
+def _at_planned_stop(plan: dict | None, geometry: list, lat: float, lon: float,
                      spacing_m: float) -> bool:
     """At one of the plan's charging stops, or off the route on the way there?
 
-    Off the route the corridor radius of the search counts - no stop lies
-    further out. On the route only the immediate surroundings do.
+    Off the route, as far around the stop as the stop itself lies from the
+    route: whoever is further away than that is not on the way to it.
     """
-    radius_m = THRESHOLD_DETOUR_M
-    if spacing_m > THRESHOLD_DETOUR_M:
-        radius_m = replanning.read_parameter(plan)["radius_km"] * 1000.0
-    return any(stop.get("lat") is not None and stop.get("lon") is not None
-               and haversine_m(lat, lon, stop["lat"], stop["lon"]) <= radius_m
-               for stop in (plan or {}).get("stops") or [])
+    for stop in (plan or {}).get("stops") or []:
+        if stop.get("lat") is None or stop.get("lon") is None:
+            continue
+        radius_m = THRESHOLD_DETOUR_M
+        if spacing_m > THRESHOLD_DETOUR_M:
+            radius_m += point_on_route(geometry, stop["lat"], stop["lon"])[1]
+        if haversine_m(lat, lon, stop["lat"], stop["lon"]) <= radius_m:
+            return True
+    return False
 
 
 def _may_new_plan(session: models.LiveSession, km: float,
@@ -541,7 +544,8 @@ def _build_state(session: models.LiveSession, point: models.LivePoint,
         reserve_at=reserve_at, total_km=total_km,
         shift=shift, upcoming=next_stop,
         arrival_soc=arrival_soc,
-        at_stop=_at_planned_stop(session.plan, point.lat, point.lon, spacing_m),
+        at_stop=_at_planned_stop(session.plan, trip.geometry or [], point.lat,
+                                 point.lon, spacing_m),
         detour_planned=session.detour_since is not None
         and (session.plan or {}).get("detour_since") == session.detour_since.isoformat())
 
