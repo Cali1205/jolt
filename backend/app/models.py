@@ -481,6 +481,10 @@ class LiveSession(Base):
     # than 500 m for more than a minute" - without this timestamp every
     # inaccurate GPS reading at a bridge would be a re-plan.
     detour_since = Column(DateTime)
+    # The simulator wrote points into this session: made-up data, from which
+    # neither the correction factor nor the logbook may take anything.
+    simulated = Column(Boolean, default=False, nullable=False,
+                       server_default=false())
 
     trip = relationship("Trip", back_populates="live_sessions")
     points = relationship("LivePoint", back_populates="session",

@@ -642,6 +642,8 @@ async def simulate(session_id: int,
         session = _fetch_active_session(db, session_id)
         if not (session.trip.energy_profile or []):
             raise HTTPException(409, "Zur Fahrt gibt es kein Energieprofil.")
+        session.simulated = True
+        db.commit()
 
     await run_in_threadpool(examine)
 

@@ -204,6 +204,18 @@ function build(o) {
   await t.calls.listener.carplayAction({ action: "auto" });
   verify(t.calls.api.length === 0, "laeuft schon eine Aufzeichnung, startet keine zweite");
 
+  t = build({ obd: { volts: [13.8] } });
+  const auto = t.calls.listener.carplayAction({ action: "auto" });
+  const byHand = t.calls.listener.carplayAction({ action: "starten" });
+  await Promise.all([auto, byHand]);
+  verify(t.calls.api.length === 1 && !t.calls.detach && t.elemente["rec-start"].disabled === false,
+         "Start von Hand waehrend die Automatik noch misst: eine Aufzeichnung, nicht zwei",
+         JSON.stringify([t.calls.api, t.calls.detach]));
+  t = build({ obd: { volts: [12.5] }, startRunning: true });
+  await t.calls.listener.carplayAction({ action: "auto" });
+  verify(t.calls.api.length === 0 && !t.calls.detach,
+         "laeuft ein Start gerade, trennt die Automatik ihm auch den Dongle nicht");
+
   console.log("\nStart mit Dongle (die Phasen von startRecording)");
   const startBody = (t) => (t.calls.api.find((a) => a.fs_path === "/api/live/recording") || {}).body || {};
   t = build({ obd: { volts: [13.8], handshake: true, hmi: 63.04 } });

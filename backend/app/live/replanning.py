@@ -120,7 +120,7 @@ def environment_on_the_road(trip: models.Trip, points: list):
 
 
 def remaining_profile_physics(trip: models.Trip, rest: list, speed_factor: float,
-                      environment_for) -> optimizer.RouteProfile | None:
+                      environment_for, distance_factor: float = 1.0) -> optimizer.RouteProfile | None:
     """Recalculate the remaining route with the **measured** speed.
 
     The difference to `remaining_profile` is that between scaling and
@@ -165,7 +165,8 @@ def remaining_profile_physics(trip: models.Trip, rest: list, speed_factor: float
         # The state of charge is irrelevant for the route profile: only the
         # cumulative kWh and minutes are needed, and the energy demand of a
         # leg does not depend on how full the battery is.
-        start_soc=100.0, environment_for=environment_for, speed_factor=speed_factor)
+        start_soc=100.0, environment_for=environment_for, speed_factor=speed_factor,
+        distance_factor=distance_factor)
     if len(flat_profile.points) < 2:
         return None
     return optimizer.RouteProfile(
@@ -216,7 +217,11 @@ def schedule(db, trip: models.Trip, from_km: float, start_soc: float,
     That is why it is either-or, and the caller decides.
     """
     vehicle = trip.vehicle
-    geometry, km0 = rest_from(trip.geometry or [], from_km)
+    scale = corridor.km_scale(trip.geometry or [], trip.energy_profile or [])
+    geometry, km0 = rest_from(trip.geometry or [], from_km / scale)
+    # The profile rounds its kilometres: ten metres of slack keep its support
+    # point at `km0`, otherwise it would start one behind the geometry.
+    km0 = max(0.0, km0 * scale - 0.01)
 
     profile = None
     basis = "verbrauch gemessen" if consumption_factor != 1.0 else "planung"
@@ -225,7 +230,8 @@ def schedule(db, trip: models.Trip, from_km: float, start_soc: float,
                 if (e.get("km") or 0.0) >= km0]
         try:
             profile = remaining_profile_physics(trip, rest, speed_factor,
-                                       environment_on_the_road(trip, geometry))
+                                       environment_on_the_road(trip, geometry),
+                                       distance_factor=scale)
         except Exception as failure:      # noqa: BLE001
             # A failed recalculation must not cost us the replan - scaling
             # underneath is worse, but it stands.
@@ -244,6 +250,8 @@ def schedule(db, trip: models.Trip, from_km: float, start_soc: float,
                 "stop_count": 0, "stops": []}
 
     options = search_options(db, geometry, vehicle, parameter)
+    for option in options:
+        option.km_on_route *= scale
     curve, curve_info = curve_source.effective_curve(db, vehicle)
     plan = optimizer.schedule(
         profile, options, VehicleValues.from_trip(trip),

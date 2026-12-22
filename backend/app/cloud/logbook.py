@@ -428,13 +428,12 @@ def session_record(session: models.LiveSession) -> dict | None:
     Not split by `sessions.detect_drives`: the dongle falls silent whenever
     its connection drops, so its gaps say nothing about the car standing.
     Without odometer readings a recording counts with its GPS distance; a
-    planned trip without them is left out, since the simulator plays those
-    back with made-up times. With readings that stop short of the recorded
+    planned trip without them is left out, and so is a simulated one. With readings that stop short of the recorded
     track, it counts with the track, and without energy; with readings that
     cover it, with the track too, which is finer than whole kilometres. A
     recording that went on after parking ends at the arrival.
     """
-    if session.running or len(session.points) < 2:
+    if session.running or session.simulated or len(session.points) < 2:
         return None
     points = _until_parked(list(session.points))
     by_field: dict[str, list] = {}

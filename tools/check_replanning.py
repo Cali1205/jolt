@@ -120,6 +120,10 @@ def part_trigger():
     verify(required and urgent,
            "Reserve vor dem nächsten Stopp dagegen sofort", reason)
 
+    required, reason, _ = trigger(reserve_at=150.0, forecast=-140.0, at_stop=True)
+    verify(not required, "am geplanten Lader ist der niedrige Ladestand kein Anlass",
+           reason)
+
     # Arrival SoC at the next stop: the threshold is 5 percentage points.
     required, reason, _ = trigger(upcoming=stop, arrival_soc=9.0)
     verify(required, "6 pp weniger am nächsten Stopp: neu planen", reason)
@@ -135,6 +139,12 @@ def part_trigger():
         spacing_m=900.0, detour_since=now_ts, now_ts=now_ts + timedelta(seconds=90))
     verify(required and urgent,
            "90 Sekunden neben der Route dagegen schon", reason)
+
+    required, reason, _ = trigger(
+        spacing_m=900.0, detour_since=now_ts, now_ts=now_ts + timedelta(seconds=90),
+        detour_planned=True)
+    verify(not required and "neben der Route" in reason,
+           "ist der Abweg schon verplant, löst er nicht noch einmal aus", reason)
 
     # Traffic jam.
     required, reason, _ = trigger(shift=14.0)
@@ -1789,6 +1799,204 @@ def part_batch_from_past():
     client.post(f"/api/live/{session_id}/end")
 
 
+def part_detour_once():
+    """A detour replans once, and the way to a planned stop is none."""
+    verify.section("Ein Abweg plant einmal um, der Weg zum Lader gar nicht")
+    client = TestClient(app)
+    route = prepare_trip(client)
+    calls = []
+    original = replanning.schedule
+    replanning.schedule = lambda *a, **k: calls.append(1) or original(*a, **k)
+    db = SessionLocal()
+    try:
+        def drive(off_lon, near_stop, off_lat=0.0, stop_away=False):
+            start = client.post(f"/api/live/start/{route['trip_id']}",
+                                params={"min_kw": 100, "radius_km": 10}).json()
+            calls.clear()
+            session = db.get(models.LiveSession, start["session_id"])
+            profile = session.trip.energy_profile
+            stop = start["plan"]["stops"][0]
+            stop_km = stop["km_on_route"]
+            if stop_away:
+                stop = {**stop, "lon": stop["lon"] + 0.03}
+                session.plan = {**session.plan,
+                                "stops": [stop] + session.plan["stops"][1:]}
+                db.commit()
+            entry = _profile_at(profile, stop_km if near_stop else 0.0)
+            for i in range(40):
+                state = live_session.record_sample(
+                    db, session, entry["lat"] + off_lat, entry["lon"] + off_lon, entry["soc"],
+                    timestamp=datetime(2026, 1, 1, 8, 0) + timedelta(seconds=12 * i))
+            client.post(f"/api/live/{start['session_id']}/end")
+            return state
+
+        # 0.3 degrees of longitude are about 20 km here, 0.03 about 2 km.
+        state = drive(0.3, near_stop=False)
+        verify(state.spacing_to_route_m > 500 and len(calls) == 1,
+               "acht Minuten neben der Route: genau eine Neuplanung",
+               f"{len(calls)} Aufrufe, {state.spacing_to_route_m} m, {state.reason}")
+        state = drive(0.03, near_stop=True, stop_away=True)
+        verify(state.spacing_to_route_m > 500 and len(calls) == 0,
+               "acht Minuten am geplanten Lader abseits der Route: keine",
+               f"{len(calls)} Aufrufe, {state.spacing_to_route_m} m, {state.reason}")
+        drive(0.08, near_stop=True)
+        verify(len(calls) >= 1,
+               "fünf Kilometer neben einem Lader an der Strecke dagegen schon")
+        # The chargers lie 400 m north of the route, see `prepare_trip`.
+        drive(0.0, near_stop=True, off_lat=0.0036)
+        verify(len(calls) == 0, "und direkt an der Strecke am Lader auch keine",
+               f"{len(calls)} Aufrufe")
+    finally:
+        db.close()
+        replanning.schedule = original
+
+
+def part_simulated_teaches_nothing():
+    verify.section("Eine Simulation lehrt das Fahrzeug nichts")
+    import asyncio
+    from app.live import simulator
+    client = TestClient(app)
+    route = prepare_trip(client)
+
+    def start():
+        return client.post(f"/api/live/start/{route['trip_id']}").json()["session_id"]
+
+    session_id = start()
+    # The task dies with the request's event loop and ends the session; what
+    # counts here is the mark, so the session is set running again.
+    client.post(f"/api/live/{session_id}/simulate", params={"tick_s": 10})
+    db = SessionLocal()
+    try:
+        session = db.get(models.LiveSession, session_id)
+        verify(session.simulated is True,
+               "der Start der Simulation markiert die Sitzung")
+        session.running = True
+        db.commit()
+    finally:
+        db.close()
+    _replay(client, session_id, route["trip_id"], extra_consumption=1.3,
+            time_factor=1.0, until_km=120)
+    end = client.post(f"/api/live/{session_id}/end").json()
+    verify(end["learned"] is None and "Simulierte" in (end["not_learned"] or ""),
+           "mittendrin beendet: kein Korrekturfaktor", str(end))
+
+    from app.cloud import logbook
+    db = SessionLocal()
+    try:
+        session = db.get(models.LiveSession, session_id)
+        session.trip.recording = True      # the kind that counts by GPS alone
+        verify(logbook.session_record(session) is None,
+               "und kein Eintrag im Fahrtenbuch")
+        session.simulated = False
+        verify(logbook.session_record(session) is not None,
+               "ohne die Markierung stünde sie dort")
+        db.rollback()
+    finally:
+        db.close()
+
+    session_id = start()
+    original = live_session.record_sample
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("abgebrochen")
+
+    live_session.record_sample = broken
+    try:
+        asyncio.run(simulator.replay(SessionLocal, session_id, tick_s=0))
+    finally:
+        live_session.record_sample = original
+    db = SessionLocal()
+    try:
+        verify(db.get(models.LiveSession, session_id).running is False,
+               "eine abgebrochene Simulation lässt keine laufende Sitzung zurück")
+    finally:
+        db.close()
+
+    session_id = start()
+
+    async def cancelled():
+        task = asyncio.create_task(simulator.replay(SessionLocal, session_id, tick_s=60))
+        await asyncio.sleep(0.5)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(cancelled())
+    db = SessionLocal()
+    try:
+        verify(db.get(models.LiveSession, session_id).running is False,
+               "auch nicht, wenn der Server sie beim Herunterfahren abbricht")
+    finally:
+        db.close()
+
+
+def part_recorded_trip_again():
+    """A recording stretched to the odometer, driven again as a live trip."""
+    verify.section("Aufgezeichnete Fahrt noch einmal live gefahren")
+    from app.energy import calibration
+    client = TestClient(app)
+    vehicle = client.get("/api/vehicles").json()[0]
+
+    def drive(session_id):
+        db = SessionLocal()
+        try:
+            session = db.get(models.LiveSession, session_id)
+            for i in range(61):
+                state = live_session.record_sample(
+                    db, session, 48.0 + i * 0.009, 11.0, soc=90.0 - i * 0.25,
+                    outside_temp_c=7.0,
+                    timestamp=datetime(2026, 1, 1, 8, 0) + timedelta(minutes=i),
+                    raw_values={"elevation_m": 500.0, "odometer_km": 1000 + round(i * 1.15)})
+            raw = calibration.from_live_session(session, 77.0)
+            return state, raw
+        finally:
+            db.close()
+
+    start = _start_without_point(client, {
+        "vehicle_id": vehicle["id"], "lat": 48.0, "lon": 11.0,
+        "soc": 90.0, "name": "Hausstrecke"}).json()
+    drive(start["session_id"])
+    built = client.post(f"/api/live/{start['session_id']}/end").json()["recording"]
+    verify(built["distance_source"] == "kilometerstand" and built["distance_km"] > 66,
+           "die Aufzeichnung ist auf den Kilometerstand gestreckt", str(built))
+    db = SessionLocal()
+    try:
+        first_raw = calibration.from_live_session(
+            db.get(models.LiveSession, start["session_id"]), 77.0)
+    finally:
+        db.close()
+
+    again = client.post(f"/api/live/start/{start['trip_id']}").json()["session_id"]
+    state, raw = drive(again)
+    verify(state.remaining_km < 0.2, "am Ziel sind null Kilometer übrig",
+           f"{state.remaining_km} km")
+    verify(raw is not None and first_raw is not None and abs(raw / first_raw - 1) < 0.02,
+           "und derselbe Verbrauch ergibt denselben Rohfaktor wie beim Aufzeichnen",
+           f"{raw} statt {first_raw}")
+
+    db = SessionLocal()
+    try:
+        trip = db.get(models.Trip, start["trip_id"])
+        geo = trip.geometry
+        db.query(models.ChargePoint).delete()
+        db.add(models.ChargePoint(
+            source="ocm", foreign_id="haus", name="Haus", operator="P", lat=geo[40][1],
+            lon=geo[40][0], city="Ort", country="DE", connectors=[], max_kw=150.0,
+            point_count=4, connector_types="CCS"))
+        db.commit()
+        expected = trip.energy_profile[40]["km"]
+        plan = replanning.schedule(db, trip, trip.energy_profile[20]["km"], 14.0,
+                                   replanning.read_parameter({"min_kw": 50.0}))
+        stops = plan["stops"]
+        verify(len(stops) == 1 and abs(stops[0]["km_on_route"] - expected) < 0.3,
+               "ein Lader steht im Plan am Kilometer des Profils",
+               f"{[s['km_on_route'] for s in stops]} statt {expected:.1f}, {plan.get('reason')}")
+        verify(abs(plan["reading_km"] - trip.energy_profile[20]["km"]) < 1.5,
+               "und die Reststrecke beginnt dort, wo das Auto ist", str(plan["reading_km"]))
+    finally:
+        db.close()
+    client.post(f"/api/live/{again}/end")
+
+
 def main() -> int:
     part_calibration_converges()
     part_trigger()
@@ -1814,6 +2022,9 @@ def main() -> int:
     part_position_without_charge_level()
     part_speed_in_the_chain()
     part_batch_from_past()
+    part_detour_once()
+    part_simulated_teaches_nothing()
+    part_recorded_trip_again()
 
     return verify.balance()
 

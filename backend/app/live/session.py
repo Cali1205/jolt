@@ -24,7 +24,8 @@ from ..energy import charge_phases
 from ..energy.profile import minutes_at as plan_minutes_at
 from ..energy.profile import soc_at as plan_soc_at
 from ..charging import availability
-from ..routing.corridor import point_on_route
+from ..geo import haversine_m
+from ..routing.corridor import km_scale, point_on_route
 from . import replanning
 
 log = logging.getLogger("uvicorn.error")
@@ -310,6 +311,7 @@ def record_sample(db, session: models.LiveSession, lat: float, lon: float,
     profile = trip.energy_profile or []
 
     km, spacing = point_on_route(geometry, lat, lon)
+    km *= km_scale(geometry, profile)
     plan_value = plan_soc_at(profile, km)
 
     point = models.LivePoint(lat=lat, lon=lon, soc=soc, speed_kmh=speed_kmh,
@@ -331,8 +333,10 @@ def record_sample(db, session: models.LiveSession, lat: float, lon: float,
         session.time_factor = zfaktor
 
     # A detour needs duration, not just distance: an inaccurate measurement
-    # under a bridge is not leaving the route.
-    if spacing > THRESHOLD_DETOUR_M:
+    # under a bridge is not leaving the route. And the way to a planned
+    # charging stop is not one either.
+    if spacing > THRESHOLD_DETOUR_M and not _at_planned_stop(
+            session.plan, geometry, lat, lon, spacing):
         if session.detour_since is None:
             session.detour_since = point.timestamp
     else:
@@ -447,16 +451,38 @@ def _replan(db, session: models.LiveSession, state: State, km: float,
     if not replanning.stops_same(session.plan, updated_plan):
         state.plan_changed = True
         state.change = replanning.describe_change(session.plan, updated_plan)
+    # A replan does not bring the car back onto the route: remember which
+    # detour it answered, so that it does not trigger again at every point.
+    if session.detour_since is not None:
+        updated_plan["detour_since"] = session.detour_since.isoformat()
     session.plan = updated_plan
     state.plan = updated_plan
+
+
+def _at_planned_stop(plan: dict | None, geometry: list, lat: float, lon: float,
+                     spacing_m: float) -> bool:
+    """At one of the plan's charging stops, or off the route on the way there?
+
+    Off the route, as far around the stop as the stop itself lies from the
+    route: whoever is further away than that is not on the way to it.
+    """
+    for stop in (plan or {}).get("stops") or []:
+        if stop.get("lat") is None or stop.get("lon") is None:
+            continue
+        radius_m = THRESHOLD_DETOUR_M
+        if spacing_m > THRESHOLD_DETOUR_M:
+            radius_m += point_on_route(geometry, stop["lat"], stop["lon"])[1]
+        if haversine_m(lat, lon, stop["lat"], stop["lon"]) <= radius_m:
+            return True
+    return False
 
 
 def _may_new_plan(session: models.LiveSession, km: float,
                      state: State) -> bool:
     """Lock against a plan that changes every minute.
 
-    Urgent reasons - the charger is occupied, the reserve is not enough -
-    always go through. Everything else only again after
+    Urgent reasons - the charger is occupied, the reserve is not enough, a
+    new detour - always go through. Everything else only again after
     `REPLANNING_SPACING_KM`: the deviation persists, after all, otherwise the
     trigger would not have applied. Without the lock every single measurement
     would recalculate.
@@ -517,7 +543,11 @@ def _build_state(session: models.LiveSession, point: models.LivePoint,
         detour_since=session.detour_since, now_ts=point.timestamp, forecast=forecast,
         reserve_at=reserve_at, total_km=total_km,
         shift=shift, upcoming=next_stop,
-        arrival_soc=arrival_soc)
+        arrival_soc=arrival_soc,
+        at_stop=_at_planned_stop(session.plan, trip.geometry or [], point.lat,
+                                 point.lon, spacing_m),
+        detour_planned=session.detour_since is not None
+        and (session.plan or {}).get("detour_since") == session.detour_since.isoformat())
 
     return State(
         km_on_route=round(km, 2), spacing_to_route_m=round(spacing_m),
@@ -641,7 +671,8 @@ def _next_stop(session, profile: list, point, actual_soc):
 
 def _examine_replanning(*, vehicle, deviation, spacing_m, detour_since, now_ts,
                         forecast, reserve_at, total_km, shift,
-                        upcoming, arrival_soc) -> tuple[bool, str, bool]:
+                        upcoming, arrival_soc,
+                        at_stop=False, detour_planned=False) -> tuple[bool, str, bool]:
     """Does the plan need touching, why - and is it urgent?
 
     The order is that of urgency: what makes the trip impossible comes before
@@ -656,6 +687,11 @@ def _examine_replanning(*, vehicle, deviation, spacing_m, detour_since, now_ts,
             name = upcoming.get("name") or "Der nächste Ladepunkt"
             return True, f"{name} ist als belegt gemeldet - Ausweichen.", True
 
+    # At the planned charger the state of charge is low because charging is
+    # what comes next. Whoever drives on without it is caught back on the route.
+    if at_stop:
+        return False, "Beim geplanten Ladestopp.", False
+
     # 2. It will not last until the next stop or the destination. The
     #    profile has no charging in it, so past the next stop it says nothing.
     limit = upcoming["km_on_route"] if upcoming else total_km
@@ -666,12 +702,15 @@ def _examine_replanning(*, vehicle, deviation, spacing_m, detour_since, now_ts,
         return True, (f"Ankunft mit {forecast:.0f} % prognostiziert, "
                       f"unter der Reserve von {vehicle.reserve_soc:.0f} %."), True
 
-    # 3. Off the route - but only once it persists.
+    # 3. Off the route - but only once it persists, and once per detour.
+    detour = ""
     if detour_since is not None and now_ts is not None:
         duration = (now_ts - detour_since).total_seconds()
         if duration >= THRESHOLD_DETOUR_S:
-            return True, (f"Seit {duration / 60:.0f} min mehr als "
-                          f"{spacing_m:.0f} m neben der Route."), True
+            detour = (f"Seit {duration / 60:.0f} min mehr als "
+                      f"{spacing_m:.0f} m neben der Route.")
+            if not detour_planned:
+                return True, detour, True
 
     # 4. Something other than planned arrives at the next stop.
     if upcoming and arrival_soc is not None:
@@ -693,6 +732,8 @@ def _examine_replanning(*, vehicle, deviation, spacing_m, detour_since, now_ts,
         return True, (f"Ankunft {abs(shift):.0f} min {word} als "
                       f"geplant."), False
 
+    if detour:
+        return False, detour, False
     if deviation is not None and abs(deviation) >= THRESHOLD_SOC_PP / 2:
         return False, f"{deviation:+.0f} Prozentpunkte gegenüber Plan.", False
     return False, "im Plan", False

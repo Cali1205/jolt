@@ -234,6 +234,8 @@ def _own_routes(db: Session, start: tuple, destination: tuple) -> list[dict]:
                        func.min(models.LivePoint.lat), func.max(models.LivePoint.lat),
                        func.min(models.LivePoint.lon), func.max(models.LivePoint.lon),
                        func.count(models.LivePoint.id))
+              .join(models.LiveSession, models.LivePoint.session_id == models.LiveSession.id)
+              .filter(models.LiveSession.simulated.is_(False))
               .group_by(models.LivePoint.session_id)
               .having(func.count(models.LivePoint.id) >= 20)
               .order_by(models.LivePoint.session_id.desc()).all())

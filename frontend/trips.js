@@ -548,7 +548,11 @@ window.joltTrips = (function () {
       + "melden – ohne ihn lässt sich hinterher nichts lernen.", "hinweis");
   }
 
+  // The button is disabled exactly while a start is running.
+  const startRunning = () => document.getElementById("rec-start").disabled;
+
   async function startRecording() {
+    if (startRunning()) return false;
     lastStartError = "";
     const btn = document.getElementById("rec-start");
     const as_of = (text) => {
@@ -652,11 +656,12 @@ window.joltTrips = (function () {
     try {
       const deadline = Date.now() + AUTO_WAIT_MS;
       let volt = null;
-      while (Date.now() < deadline && !K.state.sessionId) {
+      while (Date.now() < deadline && !K.state.sessionId && !startRunning()) {
         try {
           O.set_up((t) => console.log("[obd]", t));
           await O.attach();
-          if (O.linked()) {
+          // A start by hand may have begun meanwhile; the dongle takes one command at a time.
+          if (O.linked() && !K.state.sessionId && !startRunning()) {
             volt = await O.voltage();
             if (typeof volt === "number" && volt >= AUTO_VOLT) break;
           }
@@ -667,6 +672,8 @@ window.joltTrips = (function () {
         await new Promise((r) => setTimeout(r, AUTO_TICK_MS));
       }
       if (K.state.sessionId) return true;
+      // Someone tapped "start" meanwhile: that start owns the dongle now.
+      if (startRunning()) return false;
       if (volt === null) {
         // No dongle or the voltage stayed low: not a drive, nothing to record.
         try { O.detach(); } catch (e) { /* already disconnected */ }
@@ -688,8 +695,7 @@ window.joltTrips = (function () {
       if (action === "starten") {
         if (K.state.sessionId) {
           ok = true; text = "Die Aufzeichnung läuft schon.";
-        } else if (document.getElementById("rec-start")
-                   && document.getElementById("rec-start").disabled) {
+        } else if (startRunning()) {
           ok = false; text = "Ein Start läuft gerade.";
         } else {
           ok = await startRecording();

@@ -406,6 +406,45 @@ async function lap(kmh, nordM = 0) {
          "auch 0 km/h und -60 Grad (noch in den Grenzen)");
   obd.rawResponse = null;
 
+  console.log("\nStau mit Kriechen: Das Auto rollt, niemand geht weg");
+  // 1 Hz fixes; `phases` is [seconds, km/h], repeated until `total` seconds are over.
+  const crawl = async (phases, total, voltage) => {
+    live.drivingStateStart("faehrt");
+    obd.connectedFlag = true; obd.volt = voltage;
+    let north = 1000, t = 0;
+    const second = async (kmh) => {
+      passes(1); north += kmh / 3.6; t++;
+      await fix(kmh, north);
+      if (t % 2 === 0) await live.examineVoltage();
+    };
+    for (let i = 0; i < 12; i++) await second(60);
+    t = 0;
+    while (t < total) for (const [s, kmh] of phases) for (let i = 0; i < s; i++) await second(kmh);
+    return { second };
+  };
+  const separateJam = obd.separate;
+  await crawl([[5, 0], [30, 8]], 35, 14.0);
+  verify(live.driving_state() === "faehrt" && live.readAllowed(),
+         "fünf Sekunden Halt, dann Schritttempo: es wird weiter gelesen", live.driving_state());
+  await crawl([[4, 0], [2, 10]], 300, 14.0);
+  verify(live.driving_state() !== "geparkt",
+         "fünf Minuten Stop-and-go mit kurzen Halten: nicht geparkt",
+         live.driving_state());
+  const jam = await crawl([[20, 0], [15, 8]], 300, 14.0);
+  verify(live.driving_state() !== "geparkt" && obd.separate === separateJam,
+         "auch bei längeren Halten nicht, solange die 12-V-Spannung oben ist",
+         `${live.driving_state()}, getrennt ${obd.separate - separateJam}`);
+  for (let i = 0; i < 12; i++) await jam.second(0);
+  obd.volt = null;                      // out of range: no more readings
+  for (let i = 0; i < 60; i++) await jam.second(5);
+  verify(live.driving_state() === "geparkt" && obd.separate === separateJam + 1,
+         "wer danach wirklich weggeht, dessen Auto wird geparkt", live.driving_state());
+
+  await crawl([[4, 0], [30, 5]], 34, null);
+  verify(live.driving_state() === "geparkt" && !live.readAllowed(),
+         "ohne Spannungswert gilt schnelles Aussteigen und Weggehen weiter als geparkt",
+         live.driving_state());
+
   Date.now = realNow;
   console.log(failure ? `\n${failure} Pruefung(en) fehlgeschlagen.`
                      : "\nAlle Pruefungen bestanden.");

@@ -24,7 +24,8 @@ window.joltDriveState = (function () {
    *   steht    under 3 km/h for ten seconds. Nothing is asked any more;
    *            the connection stays, an idling dongle sends nothing onto
    *            the bus. Traffic lights, jams and charging pumps thus cost no rebuild.
-   *   geparkt  the phone is on foot more than 25 m from the stopping place, or
+   *   geparkt  the phone is on foot more than 25 m from the stopping place (not
+   *            while the 12 V voltage says the car is still on: a jam), or
    *            the car has been standing for three minutes: disconnect, do not
    *            reconnect. Only a drive brings it back.
    *
@@ -166,9 +167,26 @@ window.joltDriveState = (function () {
         if (as_of >= PARK_TIME_MS) park("Das Auto steht seit drei Minuten");
         else if (as_of >= STANDING_TIME_MS && driveState === "faehrt") driveState = "steht";
       } else if (standCity && distanceM(standCity, place) > PATH_M) {
-        // Slow and far from the stopping place: you got out and are walking.
-        park("Du bist vom Auto weggegangen");
+        if (voltageUp()) {
+          // The car is still on, so it moved along: this is the new stopping place.
+          standSince = now; standCity = place;
+        } else {
+          // Slow and far from the stopping place: you got out and are walking.
+          park("Du bist vom Auto weggegangen");
+        }
       }
+    }
+
+    function freshVoltage() {
+      return latestVoltage !== null && Date.now() - latestVoltageTime < VOLTAGE_FRESH_MS
+        ? latestVoltage : null;
+    }
+
+    /* Does a fresh reading say that the car is on? Without a learned basis: no. */
+    function voltageUp() {
+      const v = freshVoltage();
+      return v !== null && voltageBasis.length >= VOLTAGE_BASIS
+        && v >= avg(voltageBasis) - VOLTAGE_CASE_V;
     }
 
     function avg(values) {
@@ -223,10 +241,7 @@ window.joltDriveState = (function () {
       // No dongle in range after all the attempts: wait for the next stop.
       giveUp() { driveState = "geparkt"; asOfSeen = false; },
       // The latest 12 V reading while it is still fresh, else null.
-      freshVoltage() {
-        return latestVoltage !== null && Date.now() - latestVoltageTime < VOLTAGE_FRESH_MS
-          ? latestVoltage : null;
-      },
+      freshVoltage,
     };
   }
 
