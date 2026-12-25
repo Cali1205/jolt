@@ -957,6 +957,7 @@
     "rarely": 5,
     "downhill": 0,
     "len_total": 2,
+    "sign": true,
     "divider": 64,
     "min": -40,
     "max": 90
@@ -969,7 +970,7 @@
     },
     {
      "response": "17FE007B 10 1B 62 1E 0E FF FF\n17FE007B 21 FF FF FF FF FF FF FF\n17FE007B 22 FF FF FF FF FF FF FF\n17FE007B 23 FF FF FF FF FF FF FF\n17FE007B 24 FF",
-     "value": null
+     "value": -0.015625
     },
     {
      "response": "17FE007B 10 1B 62 1E 0E 00 00\n17FE007B 21 00 00 00 00 00 00 00\n17FE007B 22 00 00 00 00 00 00 00\n17FE007B 23 00 00 00 00 00 00 00\n17FE007B 24 00",
@@ -981,7 +982,7 @@
     },
     {
      "response": "17FE007B 10 13 62 1E 0E F7 14\n17FE007B 21 1E 0D 00 00 00 00 00\n17FE007B 22 00 00 00 F7 14 1E 0D",
-     "value": null
+     "value": -35.6875
     },
     {
      "response": "17FE007B 10 1B 62 1E 0E 0B 30\n17FE007B 21 55 7A 9F C4 E9 0E 33\n17FE007B 22 58 7D A2 C7 EC 11 36\n17FE007B 23 5B 80 A5 CA EF 14 39\n17FE007B 24 5E",
@@ -1012,6 +1013,7 @@
     "rarely": 5,
     "downhill": 0,
     "len_total": 2,
+    "sign": true,
     "divider": 64,
     "min": -40,
     "max": 90
@@ -1024,7 +1026,7 @@
     },
     {
      "response": "17FE007B 10 1B 62 1E 0F FF FF\n17FE007B 21 FF FF FF FF FF FF FF\n17FE007B 22 FF FF FF FF FF FF FF\n17FE007B 23 FF FF FF FF FF FF FF\n17FE007B 24 FF",
-     "value": null
+     "value": -0.015625
     },
     {
      "response": "17FE007B 10 1B 62 1E 0F 00 00\n17FE007B 21 00 00 00 00 00 00 00\n17FE007B 22 00 00 00 00 00 00 00\n17FE007B 23 00 00 00 00 00 00 00\n17FE007B 24 00",
@@ -1036,7 +1038,7 @@
     },
     {
      "response": "17FE007B 10 13 62 1E 0F F7 14\n17FE007B 21 1E 0D 00 00 00 00 00\n17FE007B 22 00 00 00 F7 14 1E 0D",
-     "value": null
+     "value": -35.6875
     },
     {
      "response": "17FE007B 10 1B 62 1E 0F 0B 30\n17FE007B 21 55 7A 9F C4 E9 0E 33\n17FE007B 22 58 7D A2 C7 EC 11 36\n17FE007B 23 5B 80 A5 CA EF 14 39\n17FE007B 24 5E",
@@ -1067,6 +1069,7 @@
     "rarely": 5,
     "downhill": 2,
     "len_total": 2,
+    "sign": true,
     "divider": 64,
     "min": -40,
     "max": 90,
@@ -1078,6 +1081,7 @@
       "put": 1,
       "downhill": 0,
       "len_total": 2,
+      "sign": true,
       "divider": 64,
       "min": -40,
       "max": 90
@@ -1100,8 +1104,10 @@
     {
      "response": "17FE007B 10 1B 62 18 9D FF FF\n17FE007B 21 FF FF FF FF FF FF FF\n17FE007B 22 FF FF FF FF FF FF FF\n17FE007B 23 FF FF FF FF FF FF FF\n17FE007B 24 FF",
      "value": {
-      "val": null,
-      "further": {}
+      "val": -0.015625,
+      "further": {
+       "coolant_out_c": -0.016
+      }
      }
     },
     {
@@ -1124,7 +1130,9 @@
      "response": "17FE007B 10 13 62 18 9D F7 14\n17FE007B 21 1E 0D 00 00 00 00 00\n17FE007B 22 00 00 00 F7 14 1E 0D",
      "value": {
       "val": null,
-      "further": {}
+      "further": {
+       "coolant_out_c": -35.687
+      }
      }
     },
     {
