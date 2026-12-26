@@ -510,20 +510,20 @@
      * conditioned. */
     { name: "batt_temp_max_c", title: "Batterie heissester Punkt", unit: "°C",
       put: 1, did: "221E0E", address: "BMS", rarely: 5,
-      downhill: 0, len_total: 2, divider: 64, min: -40, max: 90 },
+      downhill: 0, len_total: 2, sign: true, divider: 64, min: -40, max: 90 },
     { name: "batt_temp_min_c", title: "Batterie kaeltester Punkt", unit: "°C",
       put: 1, did: "221E0F", address: "BMS", rarely: 5,
-      downhill: 0, len_total: 2, divider: 64, min: -40, max: 90 },
+      downhill: 0, len_total: 2, sign: true, divider: 64, min: -40, max: 90 },
 
     /* The coolant circuit of the battery: outlet in bytes 0-1, inlet in
      * bytes 2-3, each /64. The difference is the heat that leaves the pack
      * (or goes into it) - an energy item that is otherwise invisible. */
     { name: "coolant_in_c", title: "Kuehlmittel Eingang", unit: "°C",
       put: 1, did: "22189D", address: "BMS", rarely: 5,
-      downhill: 2, len_total: 2, divider: 64, min: -40, max: 90,
+      downhill: 2, len_total: 2, sign: true, divider: 64, min: -40, max: 90,
       also: [
         { name: "coolant_out_c", title: "Kuehlmittel Ausgang", unit: "°C",
-          put: 1, downhill: 0, len_total: 2, divider: 64, min: -40, max: 90 },
+          put: 1, downhill: 0, len_total: 2, sign: true, divider: 64, min: -40, max: 90 },
       ] },
     { name: "circ_pump_pct", title: "Umwaelzpumpe Batterie", unit: "%",
       put: 0, did: "22743B", address: "BMS", rarely: 5,
